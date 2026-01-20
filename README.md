@@ -21,7 +21,7 @@
     *   **Hierarchical**: Multi-level wheel (e.g., ms -> sec -> min) to handle large time ranges efficiently.
     *   **Overflow Protection**: Handles long delays gracefully.
 *   **Easy to Use**:
-    *   Supports both Closures (`AfterFunc`) and Interfaces (`Schedule`).
+    *   Supports both Closures (`AddJobFunc`) and Interfaces (`Schedule`).
     *   Supports periodic tasks (`ScheduleFunc`).
     *   Supports `Timer.Stop()` to cancel tasks.
 
@@ -47,18 +47,31 @@ import (
 )
 
 func main() {
-	// precision: 10ms, wheel size: 20, levels: 3
+	// precision: 10ms, slots: 20, levels: 3
+	// Level 1: range [0, 200ms)    (tick: 10ms, slots: 20)
+	// Level 2: range [0, 4s)       (tick: 200ms, slots: 20)
+	// Level 3: range [0, 80s)      (tick: 4s, slots: 20)
 	tw := fastwheel.New(10*time.Millisecond, 20, 3)
 	tw.Start()
 	defer tw.Stop()
 
-	// Add a task
-	tw.AfterFunc(100*time.Millisecond, func() {
-		fmt.Println("Hello World!")
+	// Task 1 (Level 1): 50ms (< 200ms)
+	tw.AddJobFunc(50*time.Millisecond, func() {
+		fmt.Println("Task 1 (50ms) done")
 	})
 
-	// Wait to see output
-	time.Sleep(200 * time.Millisecond)
+	// Task 2 (Level 2): 1s (> 200ms, < 4s)
+	tw.AddJobFunc(1*time.Second, func() {
+		fmt.Println("Task 2 (1s) done")
+	})
+
+	// Task 3 (Level 3): 5s (> 4s)
+	tw.AddJobFunc(5*time.Second, func() {
+		fmt.Println("Task 3 (5s) done")
+	})
+
+	// Wait for all tasks to complete
+	time.Sleep(6 * time.Second)
 }
 ```
 
@@ -72,15 +85,25 @@ stw := fastwheel.NewSharded(8, 10*time.Millisecond, 20, 3)
 stw.Start()
 defer stw.Stop()
 
-// Add job by integer ID (distributed by hash)
-stw.AfterFuncByInt(1001, 50*time.Millisecond, func() {
-    fmt.Println("User 1001 timeout")
-})
+// Simulate concurrent task addition
+// ShardedWheel distributes tasks to different shards based on the hash of ID or Key,
+// reducing lock contention and improving concurrency performance.
+for i := 0; i < 10; i++ {
+	go func(id int) {
+		// Add job by integer ID (automatically routed to the corresponding shard)
+		stw.AddJobFuncByInt(int64(id), 100*time.Millisecond, func() {
+			fmt.Printf("User %d timeout\n", id)
+		})
+	}(i)
+}
 
 // Add job by string key
-stw.AfterFuncByString("session-123", 50*time.Millisecond, func() {
+stw.AddJobFuncByString("session-123", 200*time.Millisecond, func() {
     fmt.Println("Session 123 timeout")
 })
+
+// Wait for tasks to complete
+time.Sleep(1 * time.Second)
 ```
 
 #### 3. Periodic Tasks
@@ -88,6 +111,12 @@ stw.AfterFuncByString("session-123", 50*time.Millisecond, func() {
 Schedule a task to run repeatedly.
 
 ```go
+// Initialize timing wheel
+tw := fastwheel.New(10*time.Millisecond, 20, 3)
+tw.Start()
+defer tw.Stop()
+
+// Schedule a periodic task (runs every 1 second)
 timer := tw.ScheduleFunc(1*time.Second, func() {
     fmt.Println("Tick...")
 })
@@ -174,17 +203,30 @@ import (
 
 func main() {
 	// 精度: 10ms, 槽位: 20, 层级: 3
+	// 层级 1: 范围 [0, 200ms)    (tick: 10ms, slots: 20)
+	// 层级 2: 范围 [0, 4s)       (tick: 200ms, slots: 20)
+	// 层级 3: 范围 [0, 80s)      (tick: 4s, slots: 20)
 	tw := fastwheel.New(10*time.Millisecond, 20, 3)
 	tw.Start()
 	defer tw.Stop()
 
-	// 添加任务
-	tw.AddJobFunc(100*time.Millisecond, func() {
-		fmt.Println("Hello World!")
+	// 任务 1 (层级 1): 50ms (< 200ms)
+	tw.AddJobFunc(50*time.Millisecond, func() {
+		fmt.Println("Task 1 (50ms) done")
 	})
 
-	// 等待输出
-	time.Sleep(200 * time.Millisecond)
+	// 任务 2 (层级 2): 1s (> 200ms, < 4s)
+	tw.AddJobFunc(1*time.Second, func() {
+		fmt.Println("Task 2 (1s) done")
+	})
+
+	// 任务 3 (层级 3): 5s (> 4s)
+	tw.AddJobFunc(5*time.Second, func() {
+		fmt.Println("Task 3 (5s) done")
+	})
+
+	// 等待所有任务完成
+	time.Sleep(6 * time.Second)
 }
 ```
 
@@ -198,15 +240,25 @@ stw := fastwheel.NewSharded(8, 10*time.Millisecond, 20, 3)
 stw.Start()
 defer stw.Stop()
 
-// 通过整数 ID 添加任务 (根据哈希分布)
-stw.AddJobFuncByInt(1001, 50*time.Millisecond, func() {
-    fmt.Println("User 1001 timeout")
-})
+// 模拟并发添加任务
+// ShardedWheel 将根据 ID 或 Key 的哈希值将任务分发到不同的分片，
+// 从而减少锁竞争，提高并发性能。
+for i := 0; i < 10; i++ {
+	go func(id int) {
+		// 通过整数 ID 添加任务 (自动路由到对应分片)
+		stw.AddJobFuncByInt(int64(id), 100*time.Millisecond, func() {
+			fmt.Printf("User %d timeout\n", id)
+		})
+	}(i)
+}
 
 // 通过字符串 Key 添加任务
-stw.AddJobFuncByString("session-123", 50*time.Millisecond, func() {
+stw.AddJobFuncByString("session-123", 200*time.Millisecond, func() {
     fmt.Println("Session 123 timeout")
 })
+
+// 等待任务完成
+time.Sleep(1 * time.Second)
 ```
 
 #### 3. 周期性任务
@@ -214,13 +266,20 @@ stw.AddJobFuncByString("session-123", 50*time.Millisecond, func() {
 调度一个重复运行的任务。
 
 ```go
+// 初始化时间轮
+tw := fastwheel.New(10*time.Millisecond, 20, 3)
+tw.Start()
+defer tw.Stop()
+
+// 调度周期性任务 (每 1 秒执行一次)
 timer := tw.ScheduleFunc(1*time.Second, func() {
     fmt.Println("Tick...")
 })
 
-// 5秒后停止
+// 运行 5 秒后停止
 time.Sleep(5 * time.Second)
 timer.Stop()
+fmt.Println("Timer stopped")
 ```
 
 ### 基准测试 (Benchmarks)
